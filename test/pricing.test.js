@@ -29,13 +29,13 @@ test('pricing: GPT-5.4 through GPT-5.6 use current exact model rates', () => {
   assert.equal(costUsd('gpt-5.4-mini', usage({ input: 1_000_000 })), 0.75);
   assert.equal(costUsd('gpt-5.4', usage({ output: 1_000_000 })), 15);
   assert.equal(costUsd('gpt-5.5', usage({ input: 100_000 })), 0.5);
-  assert.equal(costUsd('gpt-5.6', usage({ output: 1_000_000 })), 20);
-  assert.equal(costUsd('gpt-5.6-sol', usage({ input: 100_000 })), 0.4);
+  assert.equal(costUsd('gpt-5.6', usage({ output: 1_000_000 })), 30);
+  assert.equal(costUsd('gpt-5.6-sol', usage({ input: 100_000 })), 0.5);
   assert.equal(costUsd('gpt-5.6-terra', usage({ input: 100_000 })), 0.2);
   assert.equal(costUsd('gpt-5.6-luna', usage({ input: 100_000 })), 0.02);
   assert.equal(costUsd('gpt-5.6-cyber', usage({ output: 1_000_000 })), 75);
   assert.equal(billsCacheWrites('gpt-5.6-sol'), true);
-  assert.equal(costUsd('gpt-5.6-sol', usage({ cacheWrite: 100_000 })), 0.5);
+  assert.equal(costUsd('gpt-5.6-sol', usage({ cacheWrite: 100_000 })), 0.625);
 });
 
 test('pricing: deprecated GPT-5.1 Codex variants retain their official historical rates', () => {
@@ -142,12 +142,12 @@ test('pricing: Haiku 5.5 uses raw prompt length and fivefold rates above 100K', 
   assert.equal(costUsd('claude-haiku-5-5', usage(), { promptTokens: null }), null);
 });
 
-test('pricing: Sonnet 5.5 cache reads and Copilot Gemini 4 Argon promotion', () => {
+test('pricing: Sonnet 5.5 cache reads and Copilot Gemini 4 Argon standard pricing', () => {
   for (const calculate of [costUsd, copilotCostUsd]) {
     assert.equal(calculate('claude-sonnet-5-5', usage({ cacheRead: 1_000_000 })), .1);
   }
-  assert.equal(copilotCostUsd('gemini-4-argon', usage({ input: 100_000, cacheRead: 200_000, output: 10_000 })), .32);
-  assert.equal(costUsd('gemini-4-argon', usage({ input: 1 })), null, 'Copilot promotion is not a BYOK rate');
+  assert.equal(copilotCostUsd('gemini-4-argon', usage({ input: 100_000, cacheRead: 200_000, output: 10_000 })), .64);
+  assert.equal(costUsd('gemini-4-argon', usage({ input: 1 })), null, 'Copilot pricing is not a BYOK rate');
 });
 
 
@@ -181,7 +181,7 @@ test('pricing: GPT-6.2 and Claude 5.2 price each category and exact snapshots', 
 
 test('pricing: Copilot Gemini and MAI rates do not leak into provider-side BYOK', () => {
   const models = [
-    ['gemini-4-carbon', [2, 10, .1, 0]],
+    ['gemini-4-carbon', [4, 20, .2, 0]],
     ['gemini-4-hydrogen', [1.5, 7.5, .075, 0]],
     ['gemini-4-neon', [3, 15, .15, 0]],
     ['mai-code-2', [.5, 2.5, .025, 0]],
@@ -208,4 +208,21 @@ test('pricing: GPT-5.6 Cyber never invents an unpublished long-context rate', ()
   assert.equal(costUsd('gpt-5.6-cyber-20261105', usage({ input: 272_001 })), null);
   assert.equal(costUsd('gpt-5.6-cyber', usage({ input: 272_001 }),
     { applyLongContextSurcharge: false }), null);
+});
+
+test('pricing: expired promotions update API aliases without changing Copilot GPT prices', () => {
+  const fields = ['input', 'output', 'cacheRead', 'cacheWrite'];
+  for (const id of ['gpt-5.6-sol', 'gpt-5.6', 'gpt-5.6-sol-20260801', 'gpt-5.6-20260801']) {
+    for (const [i, field] of fields.entries()) {
+      assert.equal(costUsd(id, usage({ [field]: 100_000 })), [5, 30, .5, 6.25][i] / 10);
+      assert.equal(copilotCostUsd(id, usage({ [field]: 100_000 })), [4, 20, .4, 5][i] / 10);
+    }
+    const boundary = usage({ input: 200_000, cacheRead: 70_000, cacheWrite: 2_000, output: 1_000 });
+    assert.equal(costUsd(id, boundary), 1.0775);
+    assert.ok(Math.abs(costUsd(id, { ...boundary, cacheWrite: 2_001 }) - 2.1400125) < 1e-12);
+  }
+  for (const id of ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-carbon-20261117']) {
+    assert.equal(copilotCostUsd(id, usage({ input: 100_000, cacheRead: 200_000, output: 10_000 })), .64);
+    assert.equal(costUsd(id, usage({ input: 1 })), null);
+  }
 });

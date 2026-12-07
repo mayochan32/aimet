@@ -84,6 +84,8 @@ export interface Parser {
   defaultDirs(): string[];
   /** glob-ish predicate for candidate log files */
   isLogFile(path: string): boolean;
+  /** Files sharing this key are parsed together; collect visits the source once. */
+  collectionKey?(path: string): string;
   /** Parse one source file. Container formats such as OTel SQLite may yield many sessions. */
   parseFile(path: string): Promise<SessionMetrics | SessionMetrics[] | null>;
 }

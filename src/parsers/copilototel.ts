@@ -1,4 +1,5 @@
-import { basename, resolve } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AccessMode, Parser, SessionMetrics } from '../types.js';
 import { costUsd, copilotCostUsd } from '../pricing.js';
@@ -99,6 +100,62 @@ function explicitCliOtelPaths(): string[] {
   return [process.env.AIMET_COPILOT_CLI_OTEL_FILE, process.env.COPILOT_OTEL_FILE_EXPORTER_PATH]
     .filter((v): v is string => typeof v === 'string' && Boolean(v.trim()))
     .map((v) => resolve(v.trim()));
+}
+
+function pathKey(path: string): string {
+  const absolute = resolve(path);
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+}
+
+function archiveNumber(path: string, base: string): bigint | null {
+  if (pathKey(dirname(path)) !== pathKey(dirname(base))) return null;
+  const name = basename(pathKey(path));
+  const baseName = basename(pathKey(base));
+  const extension = extname(baseName);
+  const stem = baseName.slice(0, baseName.length - extension.length);
+  const prefix = `${stem}.`;
+  if (!name.startsWith(prefix) || !name.endsWith(extension)) return null;
+  const number = name.slice(prefix.length, extension ? -extension.length : undefined);
+  return /^\d+$/.test(number) ? BigInt(number) : null;
+}
+
+function belongsToFile(path: string, base: string): boolean {
+  return pathKey(path) === pathKey(base) || archiveNumber(path, base) !== null;
+}
+
+/** CLI 1.0.122 archives are <stem>.<n>.<ext>; explicit names win over inference. */
+function cliOtelBase(path: string): string {
+  const configured = explicitCliOtelPaths();
+  const exact = configured.find((base) => pathKey(path) === pathKey(base));
+  if (exact) return exact;
+  const base = configured.find((candidate) => belongsToFile(path, candidate));
+  if (base) return base;
+  const absolute = resolve(path);
+  const extension = extname(absolute);
+  const stem = basename(absolute, extension);
+  const match = /^(.*)\.\d+$/.exec(stem);
+  return match ? join(dirname(absolute), `${match[1]}${extension}`) : absolute;
+}
+
+/** Oldest numbered archive first, active file last. Never follow sibling symlinks. */
+function cliOtelFiles(base: string, allowBaseSymlink = false): string[] {
+  try {
+    return readdirSync(dirname(base), { withFileTypes: true })
+      .filter((entry) => (entry.isFile() || (allowBaseSymlink && entry.isSymbolicLink() &&
+        pathKey(join(dirname(base), entry.name)) === pathKey(base))) &&
+        belongsToFile(join(dirname(base), entry.name), base))
+      .map((entry) => join(dirname(base), entry.name))
+      .sort((a, b) => {
+        const left = archiveNumber(a, base);
+        const right = archiveNumber(b, base);
+        if (left === null) return right === null ? 0 : 1;
+        if (right === null) return -1;
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
 }
 
 function sqliteObservations(path: string): Observation[] | null {
@@ -259,7 +316,7 @@ function observationFromJson(
   });
 
   return {
-    key: spanId || responseId || `${sessionId}:${startMs}:${index}`,
+    key: spanId ? `${traceId}:${spanId}` : responseId || `${sessionId}:${startMs}:${index}`,
     traceId,
     sessionId,
     accessMode: identity.accessMode,
@@ -310,27 +367,32 @@ type JsonlObservations = {
   rootCredits: Map<string, number>;
 };
 
-async function jsonlObservations(path: string): Promise<JsonlObservations | null> {
+async function jsonlObservations(
+  paths: string | string[], strict = false
+): Promise<JsonlObservations | null> {
   const observations = new Map<string, Observation>();
   const rootCredits = new Map<string, number>();
   const records: Record<string, unknown>[] = [];
   let index = 0;
   try {
-    for await (const rec of jsonlRecords(path)) {
-      records.push(...spanRecords(rec));
+    for (const path of typeof paths === 'string' ? [paths] : paths) {
+      for await (const rec of jsonlRecords(path)) {
+        records.push(...spanRecords(rec));
+      }
     }
     const bySpan = new Map<string, Record<string, unknown>>();
     for (const rec of records) {
-      const { spanId } = contextIds(rec);
-      if (spanId) bySpan.set(spanId, rec);
+      const { traceId, spanId } = contextIds(rec);
+      if (spanId) bySpan.set(`${traceId}:${spanId}`, rec);
     }
     const ancestorSession = (rec: Record<string, unknown>): string => {
       const visited = new Set<string>();
+      const { traceId } = contextIds(rec);
       let parentId = stringValue(rec.parentSpanId ?? rec.parent_span_id);
       let rootId = '';
       while (parentId && !visited.has(parentId)) {
         visited.add(parentId);
-        const parent = bySpan.get(parentId);
+        const parent = bySpan.get(`${traceId}:${parentId}`);
         if (!parent) break;
         const attrs = attributesOf(parent.attributes);
         if (attrs[ATTR.operation] === 'invoke_agent') {
@@ -341,27 +403,30 @@ async function jsonlObservations(path: string): Promise<JsonlObservations | null
       }
       return rootId;
     };
-    const seenRoots = new Set<string>();
+    const roots = new Map<string, { sessionId: string; credits: number }>();
     for (const rec of records) {
       const attrs = attributesOf(rec.attributes);
       if (attrs[ATTR.operation] === 'invoke_agent' &&
           !stringValue(rec.parentSpanId ?? rec.parent_span_id)) {
         const id = stringValue(attrs[ATTR.conversation] ?? attrs[ATTR.chatSession] ?? attrs[ATTR.session]);
         const credits = finite(attrs[ATTR.creditsNanoCanonical] ?? attrs[ATTR.creditsNano]);
-        const { spanId } = contextIds(rec);
-        if (id && credits !== null && (!spanId || !seenRoots.has(spanId))) {
-          rootCredits.set(id, (rootCredits.get(id) ?? 0) + credits);
-          if (spanId) seenRoots.add(spanId);
+        const { traceId, spanId } = contextIds(rec);
+        if (id && credits !== null) {
+          roots.set(spanId ? `${traceId}:${spanId}` : `anonymous:${index}`, { sessionId: id, credits });
         }
       }
       const observation = observationFromJson(rec, index++, ancestorSession(rec));
       if (!observation) continue;
       const old = observations.get(observation.key);
-      if (!old || observationScore(observation) > observationScore(old)) {
+      if (!old || observationScore(observation) >= observationScore(old)) {
         observations.set(observation.key, observation);
       }
     }
-  } catch {
+    for (const { sessionId, credits } of roots.values()) {
+      rootCredits.set(sessionId, (rootCredits.get(sessionId) ?? 0) + credits);
+    }
+  } catch (error) {
+    if (strict) throw error; // Never store a partial family when an archive cannot be read.
     return null;
   }
   return observations.size ? { observations: [...observations.values()], rootCredits } : null;
@@ -503,7 +568,7 @@ export const copilotOtelParser: Parser = {
   isLogFile(path: string) {
     const name = basename(path).toLowerCase();
     const normalized = path.replace(/\\/g, '/').toLowerCase();
-    if (explicitCliOtelPaths().includes(resolve(path))) return false;
+    if (explicitCliOtelPaths().some((base) => belongsToFile(path, base))) return false;
     if (explicitOtelPaths().includes(resolve(path))) return true;
     if (normalized.includes('/chatsessions/') || normalized.includes('/debug-logs/')) return false;
     if (name === 'agent-traces.db' || /(?:otel|trace).*\.db$/.test(name)) return true;
@@ -527,22 +592,29 @@ export const copilotCliOtelParser: Parser = {
   tool: 'copilot-cli',
 
   defaultDirs() {
-    return explicitCliOtelPaths();
+    return [...new Set(explicitCliOtelPaths().flatMap((base) => cliOtelFiles(base, true)))];
   },
 
   isLogFile(path: string) {
     const name = basename(path).toLowerCase();
-    if (explicitOtelPaths().includes(resolve(path))) return false;
-    if (explicitCliOtelPaths().includes(resolve(path))) return true;
+    if (explicitOtelPaths().some((base) => belongsToFile(path, base))) return false;
+    if (explicitCliOtelPaths().some((base) => belongsToFile(path, base))) return true;
     return path.toLowerCase().endsWith('.jsonl') &&
       /(?:copilot|otel|trace)/.test(name) &&
       name !== 'events.jsonl';
   },
 
+  collectionKey(path: string) {
+    return pathKey(cliOtelBase(path));
+  },
+
   async parseFile(path: string): Promise<SessionMetrics[] | null> {
-    const parsed = await jsonlObservations(path);
+    const base = cliOtelBase(path);
+    const files = cliOtelFiles(base, pathKey(path) === pathKey(base) ||
+      explicitCliOtelPaths().some((configured) => pathKey(configured) === pathKey(base)));
+    const parsed = await jsonlObservations(files.length ? files : [path], true);
     if (!parsed?.observations.length) return null;
-    const sessions = aggregate(path, parsed.observations, 'copilot-cli', parsed.rootCredits);
+    const sessions = aggregate(base, parsed.observations, 'copilot-cli', parsed.rootCredits);
     return sessions.length ? sessions : null;
   },
 };

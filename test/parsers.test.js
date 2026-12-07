@@ -109,7 +109,7 @@ test('codex: unknown model falls back to pricing but is flagged estimated', asyn
 });
 
 for (const [model, expected, expectedMissingWrite] of [
-  ['gpt-5.6-sol', 2.05, 0.0212],
+  ['gpt-5.6-sol', 2.5725, 0.029],
   ['gpt-6-sol', 1.025, 0.0106],
   ['gpt-6-luna', 0.05125, 0.00053],
   ['gpt-6.1-sol', 1.0, 0.0098],

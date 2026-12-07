@@ -648,6 +648,14 @@ OTelの1リクエストに対応する`chat`スパンを1回だけ数え、子�
 
 Copilotの`Stop`（互換名。CLI形式では`agentStop`）は親エージェントの1ターン完了時、`SubagentStop`は対応する子の正常完了時に発火します。公式仕様上、組み込みの`general-purpose`エージェントだけは`SubagentStop`を発火しません。その場合も親の`Stop`でaimetが直近ログを探索し、親が参照する子デバッグJSONLをまとめて取り込むため、親のターン完了後には回収できます。これは子の終了直後ではなく親の完了時に反映されるというタイミング差であり、親子の加算規則は変わりません。
 
+##### Copilot CLI OTelのファイルローテーション
+
+Copilot CLI 1.0.122以降では、CLI起動前に`COPILOT_OTEL_FILE_EXPORTER_MAX_BYTES`を指定すると、出力ファイルが指定バイト数に達した際にローテーションできます。未設定・空文字・`0`では無効です。たとえば出力先が`copilot-cli-otel.jsonl`なら、同じディレクトリに`copilot-cli-otel.1.jsonl`、`copilot-cli-otel.2.jsonl`のような番号付きアーカイブが残ります。これはCLI側の出力設定で、aimetがローテーションやアーカイブ削除を行うものではありません。公式仕様では、各出力ファイルを1つの書き込み元だけで使用します。参照: [Copilot CLI変更履歴](https://github.com/github/copilot-cli/blob/main/changelog.md)。
+
+aimetは設定された出力先と番号付きアーカイブをまとめて読み、ファイルをまたぐ親子関係を解決してから集計します。同じtrace ID・span IDの記録は重複排除し、最上位`invoke_agent`のAI Creditsだけを採用します。現在の出力ファイルがなく、アーカイブだけが残る場合も収集できます。出力先は`COPILOT_OTEL_FILE_EXPORTER_PATH`または`AIMET_COPILOT_CLI_OTEL_FILE`で指定するか、`--tool copilot-cli --dir <ファイルまたはディレクトリ>`で指定してください。`--dir`でアーカイブ自体を指定した場合も、同じ出力先のファイル一式を読みます。名前の末尾に番号を含む独自の出力先は、環境変数で元のファイル名を明示してください。
+
+`--since`はファイルの更新日時で収集対象を選びますが、一式のどれかが対象なら、古いアーカイブも含む全体を読み直します。これにより、過去分のトークン・AI Creditsが部分集計で置き換わることを防ぎます。保持されている全アーカイブが読み取り対象になるため、ファイル数・容量に応じて収集時間とメモリ使用量が増えます。別名のバックアップや圧縮ファイル（`.gz`など）、兄弟ファイルのシンボリックリンクは読みません。一式の読み取りに失敗した場合はエラーとし、その収集元の既存DBデータを保持します。収集中のローテーションでファイルが移動した場合は、収集を再実行してください。
+
 #### Copilot Chatログの探索と集計
 
 VS Code Copilot Chatのローカルログは、VS Code／Copilot Chatのバージョンによって1か所ではなく、複数の場所に分かれて保存されます。さらに、同じ親セッションについて情報量の異なるログが複数存在する場合があります。aimetは保存場所ごとの数値を単純合算せず、次の探索・選択・親子集計規則を使います。
@@ -779,7 +787,7 @@ aimet collect --tool copilot
 - **単価表**: `src/pricing.ts` の内蔵単価は正規のモデルIDまたはその日付付きsnapshotにだけ一致します。未知の将来モデルへ旧単価を誤適用しません。`~/.aimet/pricing.json` で上書き・追加でき、利用者定義のキーは意図的にプレフィックス一致します。形式は `{"モデル名またはプレフィックス": [input, output, cacheRead, cacheWrite]}`（1MトークンあたりUSD）。
 
 ```json
-{ "gpt-5.6-sol": [4.0, 20.0, 0.4, 5.0] }
+{ "gpt-5.6-sol": [5.0, 30.0, 0.5, 6.25] }
 ```
 
 #### 環境変数
@@ -795,8 +803,9 @@ aimet collect --tool copilot
 | `APPDATA` / `XDG_CONFIG_HOME` | Windows / LinuxのVS Code標準ユーザーデータ基点。上記2変数の未設定時に使用 |
 | `AIMET_COPILOT_DIR` | Copilotの追加探索ルート。Windowsは`;`、macOS / Linuxは`:`区切り。`--user-data-dir`使用時の明示指定に利用 |
 | `AIMET_COPILOT_OTEL_FILE` | Copilot OTel file exporterのJSONLファイルを明示指定。標準外のファイル名・保存場所に利用 |
-| `COPILOT_OTEL_FILE_EXPORTER_PATH` | Copilot CLIを起動する前に設定するOTel出力先。CLIのOTelを有効化し、aimetも同じファイルを自動探索 |
-| `AIMET_COPILOT_CLI_OTEL_FILE` | Copilot CLIのOTel JSONLをaimet側だけで指定する場合の出力先 |
+| `COPILOT_OTEL_FILE_EXPORTER_PATH` | Copilot CLIを起動する前に設定するOTel出力先。CLIのOTelを有効化し、aimetも同じファイルと番号付きアーカイブを自動探索 |
+| `COPILOT_OTEL_FILE_EXPORTER_MAX_BYTES` | Copilot CLI 1.0.122以降のOTelローテーション閾値（バイト）。CLI起動前に設定。未設定・空文字・`0`で無効。aimet自身の出力設定ではない |
+| `AIMET_COPILOT_CLI_OTEL_FILE` | Copilot CLIのOTel JSONLをaimet側だけで指定する場合の出力先。番号付きアーカイブも収集 |
 
 <a id="details"></a>
 
@@ -1129,7 +1138,7 @@ cost = ( input × 入力単価
 
 ```json
 {
-  "gpt-5.6-sol": [4, 20, 0.4, 5],
+  "gpt-5.6-sol": [5, 30, 0.5, 6.25],
   "claude-sonnet-5": [2, 10, 0.2, 2.5]
 }
 ```
@@ -1138,7 +1147,7 @@ cost = ( input × 入力単価
 
 #### 内蔵単価で対応しているモデル
 
-以下は**2026-11-19時点の公式情報と照合した**`src/pricing.ts`の主な内蔵単価です。金額はすべて1MトークンあたりUSDで、cacheWはClaudeでは5分TTL、書込課金対象のOpenAIモデルでは30分TTLの基準単価です。Claudeの1時間TTLはログの内訳を使って表のcacheWの1.6倍で計算します。同じ行に複数のIDがある場合は同一単価です。
+以下は**2026-12-08時点の公式情報と照合した**`src/pricing.ts`の主な内蔵単価です。金額はすべて1MトークンあたりUSDで、cacheWはClaudeでは5分TTL、書込課金対象のOpenAIモデルでは30分TTLの基準単価です。Claudeの1時間TTLはログの内訳を使って表のcacheWの1.6倍で計算します。同じ行に複数のIDがある場合は同一単価です。
 
 | 提供元 | モデル | 対応するモデルID | input | output | cacheR | cacheW | 条件・備考 |
 |---|---|---|---:|---:|---:|---:|---|
@@ -1166,7 +1175,7 @@ cost = ( input × 入力単価
 | OpenAI | GPT-6 Luna | `gpt-6-luna` | 0.1 | 0.5 | 0.01 | 0.125 | 272K超の入力で入力2倍・出力1.5倍 |
 | OpenAI | GPT-6 Astra | `gpt-6-astra` | 10 | 50 | 1 | 12.5 | 272K超の入力で入力2倍・出力1.5倍 |
 | OpenAI | GPT-5.6 Cyber | `gpt-5.6-cyber` | 12.5 | 75 | 1.25 | 15.625 | 通常コンテキストの単価。総入力272K超の公式料金は未公表のためコスト不明 |
-| OpenAI | GPT-5.6 Sol | `gpt-5.6-sol` / `gpt-5.6` | 4 | 20 | 0.4 | 5 | `gpt-5.6`はSolの別名。272K超料金あり |
+| OpenAI | GPT-5.6 Sol | `gpt-5.6-sol` / `gpt-5.6` | 5 | 30 | 0.5 | 6.25 | `gpt-5.6`はSolの別名。272K超料金あり |
 | OpenAI | GPT-5.6 Terra | `gpt-5.6-terra` | 2 | 12 | 0.2 | 2.5 | 272K超料金あり |
 | OpenAI | GPT-5.6 Luna | `gpt-5.6-luna` | 0.2 | 1.2 | 0.02 | 0.25 | 272K超料金あり |
 | OpenAI | GPT-5.5 Pro | `gpt-5.5-pro` | 30 | 180 | 30 | 0 | キャッシュ読取割引なし。272K超料金あり |
@@ -1185,9 +1194,9 @@ cost = ( input × 入力単価
 | OpenAI | GPT-5 nano | `gpt-5-nano` / 日付付きsnapshot | 0.05 | 0.4 | 0.005 | 0 | 例: `gpt-5-nano-2025-08-07` |
 | OpenAI | o4-mini | `o4-mini` | 1.1 | 4.4 | 0.275 | 0 | — |
 
-内蔵IDは完全一致または`-YYYYMMDD`形式の日付付きsnapshotに対応します。表にない新しいモデルは、名前が似ていても旧モデルの単価を流用せずコストを`-`にします。Copilot提供モデルのAI Credits欠損時は、GitHubの[モデル別トークン料金](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)に基づく別の単価表を利用します（OpenAI/AnthropicのBYOK単価表とは分離）。対象にはGPT-6 Astra / Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Sol、GPT-5.6系、Claude 5 / 5.5系とFable 5.2（Opus 4.8 fast modeを含む）、Gemini 3.5～3.8 Flash / 4 Argon・Carbon・Hydrogen・Neon、Grok 4.5/4.6/4.7、MAI Code 1.1 Flash / 2 / 2 Flash、Kimi K2.7/K3および過去ログ用の一部旧モデルを含みます。GitHubのGemini 3.6～3.8 Flash単価は2026年末までのプロモーション価格です。AI Creditsが記録されている場合は単価にかかわらず実測クレジットを優先します。料金は変更され得るため、自動更新の保証ではありません。参照: [OpenAIのモデル料金](https://developers.openai.com/api/docs/models)、[Anthropic料金](https://platform.claude.com/docs/en/about-claude/pricing)。
+内蔵IDは完全一致または`-YYYYMMDD`形式の日付付きsnapshotに対応します。表にない新しいモデルは、名前が似ていても旧モデルの単価を流用せずコストを`-`にします。Copilot提供モデルのAI Credits欠損時は、GitHubの[モデル別トークン料金](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)に基づく別の単価表を利用します（OpenAI/AnthropicのBYOK単価表とは分離）。対象にはGPT-6 Astra / Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Sol、GPT-5.6系、Claude 5 / 5.5系とFable 5.2（Opus 4.8 fast modeを含む）、Gemini 3.5～3.8 Flash / 4 Argon・Carbon・Hydrogen・Neon、Grok 4.5/4.6/4.7、MAI Code 1.1 Flash / 2 / 2 Flash、Kimi K2.7/K3および過去ログ用の一部旧モデルを含みます。GitHubのGemini 3.8 Flash単価は2026年末までのプロモーション価格です。Gemini 3.6 / 3.7 Flashは過去ログ用の単価を保持しています。AI Creditsが記録されている場合は単価にかかわらず実測クレジットを優先します。料金は変更され得るため、自動更新の保証ではありません。参照: [OpenAIのモデル料金](https://developers.openai.com/api/docs/models)、[Anthropic料金](https://platform.claude.com/docs/en/about-claude/pricing)。
 
-#### Copilot提供モデルの追加単価と期間限定料金
+#### Copilot提供モデルの単価と期間限定料金
 
 以下はCopilot専用単価表の通常料金です。すべて100万トークンあたりUSDで、API換算の表と同じく日付付きsnapshotにも対応します。Claudeの小数点表記も正規化します。実測AI Creditsがあれば常にそちらを優先し、欠損したリクエストだけをこの単価で推定します。Google・Microsoftの単価をBYOKのAPI料金として流用しません。
 
@@ -1196,7 +1205,7 @@ cost = ( input × 入力単価
 | `gpt-6.2-astra` | 8 | 40 | 0.40 | 10 | 総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | `gpt-6.2-sol` | 2 | 10 | 0.10 | 2.50 | 総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | `claude-fable-5-2` | 8 | 40 | 0.20 | 10 | GitHubの公開単価。Claude APIの高速・1時間倍率を独自に加算しない |
-| `gemini-4-carbon` | 2 | 10 | 0.10 | 課金項目なし | 期間限定 |
+| `gemini-4-argon` / `gemini-4-carbon` | 4 | 20 | 0.20 | 課金項目なし | 通常料金 |
 | `gemini-4-hydrogen` | 1.50 | 7.50 | 0.075 | 課金項目なし | 通常料金 |
 | `gemini-4-neon` | 3 | 15 | 0.15 | 課金項目なし | 通常料金 |
 | `mai-code-2` | 0.50 | 2.50 | 0.025 | 課金項目なし | 期間限定 |
@@ -1208,14 +1217,17 @@ cost = ( input × 入力単価
 
 | 対象 | 現在の価格の期限・切替日 | 期限後の入力 / 出力 / キャッシュ読取（USD / 1M） |
 |---|---|---|
-| Copilot Gemini 4 Argon | 2026-12-01まで | 未公表。再確認が必要 |
-| Copilot Gemini 4 Carbon | 2026-12-01から通常料金 | 4 / 20 / 0.20 |
 | Copilot Gemini 3.8 Flash | 2026-12-31まで | 未公表。再確認が必要 |
 | Copilot MAI Code 2 | 2027-05-17から通常料金 | 1 / 5 / 0.05 |
 | Copilot MAI Code 2 Flash | 2027-05-17から通常料金 | 0.10 / 0.50 / 0.01 |
-| OpenAI API GPT-5.6 Sol | 2026-11-30までプロモーション価格 | 期限後の単価は再確認が必要。CopilotにはGitHubの公開単価を使う |
 
 参照: [GitHubのモデル別料金とプロモーション条件](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)、[OpenAI料金](https://developers.openai.com/api/docs/pricing)。
+
+##### GPT-5.6 SolのAPI料金とCopilot料金
+
+`gpt-5.6-sol`と別名`gpt-5.6`は、利用経路ごとに単価を分けます。OpenAI API換算では入力5・出力30・キャッシュ読取0.5・30分キャッシュ書込6.25、Copilot提供モデルの推定では入力4・出力20・キャッシュ読取0.4・キャッシュ書込5です。いずれもUSD / 100万トークンで、日付付きsnapshotにも対応します。総入力が1リクエストで272,000を超える場合は、各経路の基準単価に対して入力・キャッシュを2倍、出力を1.5倍にします。APIの12時間キャッシュ書込は通常12.5、長文25です。Copilotで実測AI Creditsがある場合は、トークン換算よりそちらを優先します。
+
+内蔵単価を更新したaimetを利用しても、保存済みDBの金額は表示だけでは再計算されません。過去分も現在の単価で再計算する場合は、`--since`を付けずに`aimet collect`を実行してください。利用者の単価上書きがあれば先に更新または削除します。
 
 #### キャッシュ（cacheR / cacheW）の効果とコストへの影響
 
@@ -1256,14 +1268,14 @@ Anthropicは明示的にキャッシュポイントを指定する方式で、TT
 | Claude Sonnet 5.5 | 2 | 10 | **0.10** | 2.50 | 4 |
 | Claude Haiku 5.5・総入力100,000以下 | 0.10 | 0.50 | 0.01 | 0.125 | 0.20 |
 | Claude Haiku 5.5・総入力100,000超 | 0.50 | 2.50 | 0.05 | 0.625 | 1 |
-| Gemini 4 Argon・Copilot期間限定料金 | 2 | 10 | 0.10 | 課金項目なし | 課金項目なし |
+| Gemini 4 Argon / Carbon・Copilot通常料金 | 4 | 20 | 0.20 | 課金項目なし | 課金項目なし |
 
 - **Sonnet 5.5**：ClaudeのAPI換算、Copilot BYOKのAPI換算、CopilotのAI Credits欠損時の推定に表の単価を適用します。実測AI Creditsは変更しません。
 - **Haiku 5.5**：`claude-haiku-5-5` / `claude-haiku-5.5`と日付付きsnapshotに対応します。`入力 + cacheR + cacheW`が**1リクエストで100,000を超える**場合だけ、そのリクエストの入力・出力・キャッシュ読取・書込すべてに5倍を適用します。100,000ちょうどは通常料金。セッション合計や親子エージェント合計では判定せず、advisorも独立して判定します。入力区分が欠けていて長文判定できない場合、料金は`-`です。
 - **Claudeの1時間キャッシュ**：書込料金は5分単価の1.6倍です。料金計算には`5分書込数 + 1.6 × 1時間書込数`を使いますが、長文判定と保存トークン数には**換算前の実数**を使います。例：非キャッシュ入力60,000＋1時間書込40,000は総入力100,000なので通常料金です。通常料金のリクエストが複数あり累計100,000を超えても、長文料金にはなりません。期間内訳がない書込は従来どおり5分単価による換算です。
 - **CopilotのHaiku 5.5**：同じ100,000境界・全区分5倍を適用します。Copilot側の公開書込料金は上表の5分欄と同額で、Claude APIの1時間倍率を独自に加算しません。実測AI Creditsがあれば常にそちらを優先します。
-- **Gemini 4 Argon**：`gemini-4-argon`をCopilot専用単価表で扱います。GitHubが2026-12-01までとしている期間限定価格です。終了後の価格は未確定で、再確認・単価更新が必要です。実行時の自動取得や期限後の自動切替は行いません。この価格をGoogleのBYOK料金へ流用しません。
-- **利用者による単価上書き**：`~/.aimet/pricing.json`には通常料金の4値を書きます。Haiku 5.5の長文倍率は、日付付きsnapshotの単価を上書きしても適用されます。既存ファイルに旧Sonnet 5.5単価があると内蔵の修正単価より優先されるため、利用者側でも更新してください。Copilot専用単価表はこのファイルの対象外です。
+- **Gemini 4 Argon / Carbon**：`gemini-4-argon` / `gemini-4-carbon`をCopilot専用単価表で扱い、通常料金の入力4・出力20・キャッシュ読取0.20を適用します。実測AI Creditsがあれば常にそちらを優先します。この価格をGoogleのBYOK料金へ流用せず、単価の自動取得・自動切替も行いません。
+- **利用者による単価上書き**：`~/.aimet/pricing.json`には通常料金の4値を書きます。Haiku 5.5の長文倍率は、日付付きsnapshotの単価を上書きしても適用されます。既存ファイルに旧Sonnet 5.5や旧GPT-5.6 Sol（別名`gpt-5.6`を含む）の単価があると内蔵単価より優先されるため、利用者側でも更新または削除してください。Copilot専用単価表はこのファイルの対象外です。
 - **過去データ**：料金改定日ごとの履歴単価表は持ちません。再取り込みでは現在の内蔵単価・利用者設定でAPI換算し直します。過去の請求額を再現するものではありません。
 
 #### GPT-6.1 Terraの通常料金と長文料金
