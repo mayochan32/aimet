@@ -62,8 +62,8 @@ const DEFAULT_PRICING: Record<string, [number, number, number, number]> = {
   'gpt-5.6-cyber': [12.5, 75, 1.25, 15.625],
   'gpt-5.6-terra': [2, 12, 0.2, 2.5],
   'gpt-5.6-luna': [0.2, 1.2, 0.02, 0.25],
-  'gpt-5.6-sol': [4, 20, 0.4, 5],
-  'gpt-5.6': [4, 20, 0.4, 5], // alias for GPT-5.6 Sol
+  'gpt-5.6-sol': [5, 30, 0.5, 6.25],
+  'gpt-5.6': [5, 30, 0.5, 6.25], // alias for GPT-5.6 Sol (API promotion ended)
   'gpt-5.5-pro': [30, 180, 30, 0], // no cached-input discount
   'gpt-5.5': [5, 30, 0.5, 0],
   'gpt-5.4-pro': [30, 180, 30, 0], // no cached-input discount
@@ -131,10 +131,9 @@ const COPILOT_PRICING: Record<string, [number, number, number, number]> = {
   'gemini-3.5-flash': [1.5, 9, 0.15, 0],
   'gemini-3.6-flash': [0.75, 3.75, 0.075, 0],
   'gemini-3.7-flash': [0.75, 3.75, 0.075, 0],
-  // GitHub promotion until 2026-12-01; recheck before extending these rates.
-  'gemini-4-argon': [2, 10, 0.1, 0],
-  // Published promotional rates; no runtime date-based switch (see README).
-  'gemini-4-carbon': [2, 10, 0.1, 0], // Until 2026-12-01.
+  // GitHub standard rates after the 2026-12-01 promotion end.
+  'gemini-4-argon': [4, 20, 0.2, 0],
+  'gemini-4-carbon': [4, 20, 0.2, 0],
   'gemini-4-hydrogen': [1.5, 7.5, 0.075, 0],
   'gemini-4-neon': [3, 15, 0.15, 0],
   'gemini-3.8-flash': [0.75, 3.75, 0.075, 0],

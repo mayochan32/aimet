@@ -48,13 +48,24 @@ export async function collect(opts: {
   const active = parsers.filter((p) => !opts.tools || opts.tools.includes(p.tool));
 
   for (const parser of active) {
-    const roots = opts.roots ?? parser.defaultDirs().map((d) => isAbsolute(d) ? d : join(homedir(), d));
+    const visited = new Set<string>();
+    let roots: string[];
+    try {
+      roots = opts.roots ?? parser.defaultDirs().map((d) => isAbsolute(d) ? d : join(homedir(), d));
+    } catch (err) {
+      res.errors++;
+      if (!opts.quiet) console.error(`aimet: failed to discover ${parser.tool} logs: ${err}`);
+      continue;
+    }
     for (const root of roots) {
       for (const file of walk(root)) {
         if (!parser.isLogFile(file)) continue;
-        if (cutoff && statSync(file).mtimeMs < cutoff) continue;
-        res.scanned++;
         try {
+          if (cutoff && statSync(file).mtimeMs < cutoff) continue;
+          const key = parser.collectionKey?.(file) ?? file;
+          if (visited.has(key)) continue;
+          visited.add(key);
+          res.scanned++;
           const parsed = await parser.parseFile(file);
           if (!parsed) continue;
           const metrics = Array.isArray(parsed) ? parsed : [parsed];
