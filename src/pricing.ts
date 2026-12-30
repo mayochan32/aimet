@@ -23,10 +23,14 @@ const DEFAULT_PRICING: Record<string, [number, number, number, number]> = {
   'claude-mythos-5.1': [10, 50, 0.25, 12.5],
   'claude-fable-5': [10, 50, 1, 12.5],
   'claude-mythos-5': [10, 50, 1, 12.5],
+  'claude-opus-5-6': [4, 20, 0.2, 5],
   'claude-opus-5-5': [4, 20, 0.2, 5],
+  'claude-opus-5.6': [4, 20, 0.2, 5],
   'claude-opus-5.5': [4, 20, 0.2, 5],
   'claude-opus-5': [5, 25, 0.5, 6.25],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5],
   'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
+  'claude-sonnet-5.6': [2, 10, 0.1, 2.5],
   'claude-sonnet-5.5': [2, 10, 0.1, 2.5],
   'claude-sonnet-5': [2, 10, 0.2, 2.5],
   'claude-opus-4-8': [5, 25, 0.5, 6.25],
@@ -52,6 +56,7 @@ const DEFAULT_PRICING: Record<string, [number, number, number, number]> = {
   // OpenAI. GPT-5.6/6 writes use 30-minute baseline rates (1.25x input).
   // 12-hour writes cost 2.5x input, but supported rollout/OTel logs omit TTL.
   // Do not treat this baseline estimate as observed cache lifetime.
+  'gpt-6.3-astra': [8, 40, 0.4, 10],
   'gpt-6.2-astra': [8, 40, 0.4, 10],
   'gpt-6.2-sol': [2, 10, 0.1, 2.5],
   'gpt-6-astra': [10, 50, 1, 12.5],
@@ -87,6 +92,7 @@ const DEFAULT_PRICING: Record<string, [number, number, number, number]> = {
 
 /** GitHub-hosted Copilot token prices, distinct from provider-side BYOK prices. */
 const COPILOT_PRICING: Record<string, [number, number, number, number]> = {
+  'gpt-6.3-astra': [8, 40, 0.4, 10],
   'gpt-6.2-astra': [8, 40, 0.4, 10],
   'gpt-6.2-sol': [2, 10, 0.1, 2.5],
   'claude-fable-5-2': [8, 40, 0.2, 10],
@@ -122,8 +128,10 @@ const COPILOT_PRICING: Record<string, [number, number, number, number]> = {
   'claude-opus-4-8': [5, 25, 0.5, 6.25],
   'claude-opus-4-8-fast': [10, 50, 1, 12.5],
   'claude-opus-4-8-fast-mode': [10, 50, 1, 12.5],
+  'claude-opus-5-6': [4, 20, 0.2, 5],
   'claude-opus-5-5': [4, 20, 0.2, 5],
   'claude-opus-5': [5, 25, 0.5, 6.25],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5],
   'claude-sonnet-5-5': [2, 10, 0.1, 2.5],
   'claude-sonnet-5': [2, 10, 0.2, 2.5],
   'claude-fable-5': [10, 50, 1, 12.5],
@@ -134,6 +142,7 @@ const COPILOT_PRICING: Record<string, [number, number, number, number]> = {
   // GitHub standard rates after the 2026-12-01 promotion end.
   'gemini-4-argon': [4, 20, 0.2, 0],
   'gemini-4-carbon': [4, 20, 0.2, 0],
+  'gemini-helium': [1.5, 7.5, 0.075, 0],
   'gemini-4-hydrogen': [1.5, 7.5, 0.075, 0],
   'gemini-4-neon': [3, 15, 0.15, 0],
   'gemini-3.8-flash': [0.75, 3.75, 0.075, 0],
@@ -144,6 +153,7 @@ const COPILOT_PRICING: Record<string, [number, number, number, number]> = {
   'grok-4.6': [2, 6, 0.5, 0],
   'grok-4.7': [2, 6, 0.5, 0],
   'kimi-k2.7-code': [0.95, 4, 0.19, 0],
+  'kimi-k3.1-pro': [2, 10, 0.2, 0],
   'kimi-k3': [3, 15, 0.3, 0],
 };
 
@@ -224,7 +234,11 @@ export function claudeCostUsd(
   model: string, tokens: TokenUsage, speed: unknown,
   options: { promptTokens?: number | null } = {}
 ): { cost: number | null; estimated: boolean } {
-  const supportsFast = CLAUDE_FAST_MODELS.has(builtinModelKey(model) ?? '');
+  const key = builtinModelKey(model) ?? '';
+  const supportsFast = CLAUDE_FAST_MODELS.has(key);
+  // Opus 5.6 fast pricing is provider-dependent (Google Cloud only). The
+  // supported logs do not establish the provider and billed fast tier.
+  const providerFast = key === 'claude-opus-5-6' || key === 'claude-opus-5.6';
   const base = costUsd(model, tokens, options);
   if (speed === 'standard') return { cost: base, estimated: false };
   if (speed === 'fast') {
@@ -233,11 +247,11 @@ export function claudeCostUsd(
   }
   // Older logs may lack speed; keep standard-equivalent cost visibly estimated
   // for models that can use fast mode, or whenever an unknown speed was recorded.
-  return { cost: base, estimated: supportsFast || (speed !== undefined && speed !== null) };
+  return { cost: base, estimated: supportsFast || providerFast || (speed !== undefined && speed !== null) };
 }
 
 const LONG_CONTEXT_MODELS = new Set([
-  'gpt-6.2-astra', 'gpt-6.2-sol',
+  'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol',
   'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra',
   'gpt-5.4', 'gpt-5.4-pro',
   'gpt-5.5', 'gpt-5.5-pro',
@@ -259,7 +273,7 @@ export function billsCacheWrites(model: string): boolean {
   const key = builtinModelKey(model);
   return key !== null && (key.startsWith('gpt-5.6') ||
     ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra',
-      'gpt-6.2-astra', 'gpt-6.2-sol'].includes(key));
+      'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'].includes(key));
 }
 
 /** API-equivalent cost in USD, or null when a non-zero usage model is unknown. */
@@ -324,7 +338,7 @@ export function copilotCostUsd(model: string, t: TokenUsage): number | null {
     ? 200_000
     : ['gpt-5.4', 'gpt-5.5', 'gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra',
       'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra',
-      'gpt-6.2-astra', 'gpt-6.2-sol']
+      'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol']
       .includes(key) ? 272_000 : Infinity;
   const longContext = t.input + t.cacheRead + (t.cacheWrite ?? 0) > threshold;
   const inputMultiplier = longContext ? (haiku ? 5 : 2) : 1;

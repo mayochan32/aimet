@@ -114,6 +114,7 @@ for (const [model, expected, expectedMissingWrite] of [
   ['gpt-6-luna', 0.05125, 0.00053],
   ['gpt-6.1-sol', 1.0, 0.0098],
   ['gpt-6.1-terra', 0.5, 0.0049],
+  ['gpt-6.3-astra', 4, 0.0392],
   ['gpt-6.2-astra', 4, 0.0392],
   ['gpt-6.2-sol', 1, 0.0098],
 ]) {

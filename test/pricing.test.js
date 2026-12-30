@@ -102,7 +102,7 @@ test('pricing: September models price every token class and dated snapshots', ()
 });
 
 test('pricing: new GPT models count cache tokens toward the 272K boundary', () => {
-  for (const model of ['gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol']) {
+  for (const model of ['gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra']) {
     assert.equal(billsCacheWrites(`${model}-20261001`), true);
     assert.equal(hasLongContextSurcharge(`${model}-20261001`), true);
     const [input, output, read, write] = pricingTable()[model];
@@ -224,5 +224,48 @@ test('pricing: expired promotions update API aliases without changing Copilot GP
   for (const id of ['gemini-4-argon', 'gemini-4-carbon', 'gemini-4-carbon-20261117']) {
     assert.equal(copilotCostUsd(id, usage({ input: 100_000, cacheRead: 200_000, output: 10_000 })), .64);
     assert.equal(costUsd(id, usage({ input: 1 })), null);
+  }
+});
+
+test('pricing: December 2026 models match all token categories and dated snapshots', () => {
+  for (const [model, rates] of [
+    ['gpt-6.3-astra', [8, 40, .4, 10]],
+    ['claude-opus-5-6', [4, 20, .2, 5]],
+    ['claude-opus-5.6', [4, 20, .2, 5]],
+    ['claude-sonnet-5-6', [2, 10, .1, 2.5]],
+    ['claude-sonnet-5.6', [2, 10, .1, 2.5]],
+  ]) {
+    for (const id of [model, model + '-20261221']) {
+      for (const [i, field] of ['input', 'output', 'cacheRead', 'cacheWrite'].entries()) {
+        for (const calculate of [costUsd, copilotCostUsd]) {
+          assert.equal(calculate(id, usage({ [field]: 100_000 })), rates[i] / 10);
+        }
+      }
+    }
+    assert.equal(costUsd(model + '-future', usage({ input: 1 })), null);
+    assert.equal(copilotCostUsd(model + '-future', usage({ input: 1 })), null);
+  }
+});
+
+test('pricing: Opus 5.6 unknown/provider-specific fast mode is not priced as ordinary fast', () => {
+  for (const model of ['claude-opus-5-6', 'claude-opus-5.6', 'claude-opus-5-6-20261221']) {
+    const tokens = usage({ input: 100_000, output: 1_000 });
+    assert.deepEqual(claudeCostUsd(model, tokens, 'standard'), { cost: .42, estimated: false });
+    assert.deepEqual(claudeCostUsd(model, tokens, 'fast'), { cost: null, estimated: true });
+    assert.deepEqual(claudeCostUsd(model, tokens, undefined), { cost: .42, estimated: true });
+  }
+});
+
+test('pricing: Gemini Helium and Kimi K3.1 Pro are Copilot-only, old rates retained', () => {
+  for (const [model, rates] of [
+    ['gemini-helium', [1.5, 7.5, .075, 0]],
+    ['kimi-k3.1-pro', [2, 10, .2, 0]],
+    ['kimi-k3', [3, 15, .3, 0]],
+  ]) {
+    for (const [i, field] of ['input', 'output', 'cacheRead', 'cacheWrite'].entries()) {
+      assert.equal(copilotCostUsd(model, usage({ [field]: 100_000 })), rates[i] / 10);
+    }
+    assert.equal(costUsd(model, usage({ input: 1000 })), null);
+    assert.equal(copilotCostUsd(model + '-future', usage({ input: 1000 })), null);
   }
 });
