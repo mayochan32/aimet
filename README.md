@@ -1147,7 +1147,7 @@ cost = ( input × 入力単価
 
 #### 内蔵単価で対応しているモデル
 
-以下は**2026-12-08時点の公式情報と照合した**`src/pricing.ts`の主な内蔵単価です。金額はすべて1MトークンあたりUSDで、cacheWはClaudeでは5分TTL、書込課金対象のOpenAIモデルでは30分TTLの基準単価です。Claudeの1時間TTLはログの内訳を使って表のcacheWの1.6倍で計算します。同じ行に複数のIDがある場合は同一単価です。
+以下は**2026-12-28時点の公式情報と照合した**`src/pricing.ts`の主な内蔵単価です。金額はすべて1MトークンあたりUSDで、cacheWはClaudeでは5分TTL、書込課金対象のOpenAIモデルでは30分TTLの基準単価です。Claudeの1時間TTLはログの内訳を使って表のcacheWの1.6倍で計算します。同じ行に複数のIDがある場合は同一単価です。
 
 | 提供元 | モデル | 対応するモデルID | input | output | cacheR | cacheW | 条件・備考 |
 |---|---|---|---:|---:|---:|---:|---|
@@ -1156,6 +1156,8 @@ cost = ( input × 入力単価
 | Anthropic | Claude Mythos 5.2 | `claude-mythos-5-2` / `claude-mythos-5.2` | 8 | 40 | 0.2 | 10 | 1時間cacheWは16。高速モードは全区分2倍。利用にはアクセス制限あり |
 | Anthropic | Claude Fable / Mythos 5.1 | `claude-fable-5-1` / `claude-mythos-5-1`（ドット表記も対応） | 10 | 50 | 0.25 | 12.5 | 5分cacheW。1時間は20 |
 | Anthropic | Claude Mythos 5 | `claude-mythos-5` | 10 | 50 | 1 | 12.5 | 5分cacheW。1時間は20 |
+| Anthropic | Claude Opus 5.6 | `claude-opus-5-6` / `claude-opus-5.6` | 4 | 20 | 0.2 | 5 | 5分cacheW。1時間は8。高速は提供経路依存で未対応 |
+| Anthropic | Claude Sonnet 5.6 | `claude-sonnet-5-6` / `claude-sonnet-5.6` | 2 | 10 | 0.1 | 2.5 | 5分cacheW。1時間は4 |
 | Anthropic | Claude Opus 5.5 | `claude-opus-5-5` / `claude-opus-5.5` | 4 | 20 | 0.2 | 5 | 5分cacheW。1時間は8 |
 | Anthropic | Claude Sonnet 5.5 | `claude-sonnet-5-5` / `claude-sonnet-5.5` | 2 | 10 | 0.1 | 2.5 | 5分cacheW。1時間は4 |
 | Anthropic | Claude Opus 5 | `claude-opus-5` | 5 | 25 | 0.5 | 6.25 | 5分cacheW。1時間は10 |
@@ -1167,6 +1169,7 @@ cost = ( input × 入力単価
 | Anthropic | Claude Haiku 5.5 | `claude-haiku-5-5` / `claude-haiku-5.5` | 0.1 | 0.5 | 0.01 | 0.125 | 総入力100,000以下。1時間cacheWは0.20。100,000超は全区分5倍 |
 | Anthropic | Claude Haiku 4 / 4.5 | `claude-haiku-4` / `claude-haiku-4-5` | 1 | 5 | 0.1 | 1.25 | Copilotの`claude-haiku-4.5`にも対応。1時間cacheWは2 |
 | Anthropic | Claude 3.5 Haiku | `claude-3-5-haiku` | 0.8 | 4 | 0.08 | 1 | 5分cacheW。1時間は1.6 |
+| OpenAI | GPT-6.3 Astra | `gpt-6.3-astra` / 日付付きsnapshot | 8 | 40 | 0.4 | 10 | cacheWは30分基準。総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | OpenAI | GPT-6.2 Astra | `gpt-6.2-astra` / 日付付きsnapshot | 8 | 40 | 0.4 | 10 | cacheWは30分基準。総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | OpenAI | GPT-6.2 Sol | `gpt-6.2-sol` / 日付付きsnapshot | 2 | 10 | 0.1 | 2.5 | cacheWは30分基準。総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | OpenAI | GPT-6.1 Sol | `gpt-6.1-sol` | 2 | 10 | 0.1 | 2.5 | 272K超の入力で入力2倍・出力1.5倍 |
@@ -1194,7 +1197,7 @@ cost = ( input × 入力単価
 | OpenAI | GPT-5 nano | `gpt-5-nano` / 日付付きsnapshot | 0.05 | 0.4 | 0.005 | 0 | 例: `gpt-5-nano-2025-08-07` |
 | OpenAI | o4-mini | `o4-mini` | 1.1 | 4.4 | 0.275 | 0 | — |
 
-内蔵IDは完全一致または`-YYYYMMDD`形式の日付付きsnapshotに対応します。表にない新しいモデルは、名前が似ていても旧モデルの単価を流用せずコストを`-`にします。Copilot提供モデルのAI Credits欠損時は、GitHubの[モデル別トークン料金](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)に基づく別の単価表を利用します（OpenAI/AnthropicのBYOK単価表とは分離）。対象にはGPT-6 Astra / Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Sol、GPT-5.6系、Claude 5 / 5.5系とFable 5.2（Opus 4.8 fast modeを含む）、Gemini 3.5～3.8 Flash / 4 Argon・Carbon・Hydrogen・Neon、Grok 4.5/4.6/4.7、MAI Code 1.1 Flash / 2 / 2 Flash、Kimi K2.7/K3および過去ログ用の一部旧モデルを含みます。GitHubのGemini 3.8 Flash単価は2026年末までのプロモーション価格です。Gemini 3.6 / 3.7 Flashは過去ログ用の単価を保持しています。AI Creditsが記録されている場合は単価にかかわらず実測クレジットを優先します。料金は変更され得るため、自動更新の保証ではありません。参照: [OpenAIのモデル料金](https://developers.openai.com/api/docs/models)、[Anthropic料金](https://platform.claude.com/docs/en/about-claude/pricing)。
+内蔵IDは完全一致または`-YYYYMMDD`形式の日付付きsnapshotに対応します。表にない新しいモデルは、名前が似ていても旧モデルの単価を流用せずコストを`-`にします。Copilot提供モデルのAI Credits欠損時は、GitHubの[モデル別トークン料金](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)に基づく別の単価表を利用します（OpenAI/AnthropicのBYOK単価表とは分離）。対象にはGPT-6 Astra / Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Sol、GPT-6.3 Astra、GPT-5.6系、Claude 5 / 5.5 / 5.6系とFable 5.2（Opus 4.8 fast modeを含む）、Gemini 3.5～3.8 Flash / 4 Argon・Carbon・Hydrogen・Neon / Helium、Grok 4.5/4.6/4.7、MAI Code 1.1 Flash / 2 / 2 Flash、Kimi K2.7/K3/K3.1 Proおよび過去ログ用の一部旧モデルを含みます。GitHubのGemini 3.8 Flashは旧プロモーション単価を保持します。以前の期限は2026-12-31、現行の公開表には掲載がなく後継単価は未確認です。Gemini 3.6 / 3.7 Flashは過去ログ用の単価を保持しています。AI Creditsが記録されている場合は単価にかかわらず実測クレジットを優先します。料金は変更され得るため、自動更新の保証ではありません。参照: [OpenAIのモデル料金](https://developers.openai.com/api/docs/models)、[Anthropic料金](https://platform.claude.com/docs/en/about-claude/pricing)。
 
 #### Copilot提供モデルの単価と期間限定料金
 
@@ -1202,12 +1205,17 @@ cost = ( input × 入力単価
 
 | モデルID | 入力 | 出力 | キャッシュ読取 | キャッシュ書込 | 条件 |
 |---|---:|---:|---:|---:|---|
+| `gpt-6.3-astra` | 8 | 40 | 0.40 | 10 | 総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | `gpt-6.2-astra` | 8 | 40 | 0.40 | 10 | 総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | `gpt-6.2-sol` | 2 | 10 | 0.10 | 2.50 | 総入力272K超で入力・キャッシュ2倍、出力1.5倍 |
 | `claude-fable-5-2` | 8 | 40 | 0.20 | 10 | GitHubの公開単価。Claude APIの高速・1時間倍率を独自に加算しない |
+| `claude-opus-5-6` | 4 | 20 | 0.20 | 5 | GitHub公開通常単価 |
+| `claude-sonnet-5-6` | 2 | 10 | 0.10 | 2.50 | GitHub公開通常単価 |
 | `gemini-4-argon` / `gemini-4-carbon` | 4 | 20 | 0.20 | 課金項目なし | 通常料金 |
 | `gemini-4-hydrogen` | 1.50 | 7.50 | 0.075 | 課金項目なし | 通常料金 |
 | `gemini-4-neon` | 3 | 15 | 0.15 | 課金項目なし | 通常料金 |
+| `gemini-helium` | 1.50 | 7.50 | 0.075 | 課金項目なし | 通常料金 |
+| `kimi-k3.1-pro` | 2 | 10 | 0.20 | 課金項目なし | 通常料金 |
 | `mai-code-2` | 0.50 | 2.50 | 0.025 | 課金項目なし | 期間限定 |
 | `mai-code-2-flash` | 0.05 | 0.25 | 0.005 | 課金項目なし | 期間限定 |
 
@@ -1217,7 +1225,6 @@ cost = ( input × 入力単価
 
 | 対象 | 現在の価格の期限・切替日 | 期限後の入力 / 出力 / キャッシュ読取（USD / 1M） |
 |---|---|---|
-| Copilot Gemini 3.8 Flash | 2026-12-31まで | 未公表。再確認が必要 |
 | Copilot MAI Code 2 | 2027-05-17から通常料金 | 1 / 5 / 0.05 |
 | Copilot MAI Code 2 Flash | 2027-05-17から通常料金 | 0.10 / 0.50 / 0.01 |
 
@@ -1356,7 +1363,7 @@ Responses APIの`background_options.completion_window`で`2h`を選ぶと通常�
 
 #### Claudeの高速モードとログから判定できない条件
 
-Claudeの高速モードは既存の応答`usage.speed`による判定を継続します。対象OpusとFable / Mythos 5.2で`fast`なら通常単価の2倍、`standard`なら通常単価、不明なら通常料金による推定です。Haiku 5.5に高速倍率を推測適用しません。地域指定、Batch、サーバーツール等の未対応条件を含む実請求は再現できません。情報が欠ける過去ログから正確な料金を復元することもできません。
+Claudeの高速モードは既存の応答`usage.speed`による判定を継続します。対象OpusとFable / Mythos 5.2で`fast`なら通常単価の2倍、`standard`なら通常単価、不明なら通常料金による推定です。Opus 5.6の高速料金はGoogle Cloud上の提供経路に依存するため、`fast`なら金額不明、速度欠損時は通常単価の推定とします。Haiku 5.5に高速倍率を推測適用しません。地域指定、Batch、サーバーツール等の未対応条件を含む実請求は再現できません。情報が欠ける過去ログから正確な料金を復元することもできません。
 
 #### Claudeのログ形式と検証範囲
 
@@ -1372,7 +1379,7 @@ Claude Codeのmods（プラグインとして動くJavaScript / TypeScript拡張
 
 `input_tokens`はキャッシュを含まない入力です。キャッシュ書き込みは`cache_creation`の5分／1時間内訳で計算します（1時間分は5分単価の1.6倍。換算途中でトークン数を丸めません）。保存・表示するトークン数は元の実測値のままです。親とサブエージェントの独立したusageは各1回だけ合算します。高速モードの実ログによるE2Eは未実施で、公式仕様と通常モードの実ログにあるフィールドを基に、再現用ログで検証しています。地域・batch・サーバーツール等の追加料金はこの換算に含みません。参照: [Claude高速モードの応答speedと料金](https://platform.claude.com/docs/en/build-with-claude/fast-mode)。
 
-**Codex — 累積台帳とリクエスト単位の課金を分けて計算**。`token_count`イベントの`total_token_usage`は累積値なので最大値をセッショントークンとして使用し、コストは累積が増えた時の`last_token_usage`をリクエスト単位で検算して、その時点のモデル単価で合計します。(1) `input_tokens`は`cached_input_tokens`と`cache_write_input_tokens`を含むため、両方を差し引いて非キャッシュ入力、cacheR、cacheWの相互排他的な3区分へ分けます。(2) `reasoning_output_tokens`は`output_tokens`の内数なのでコストへ再加算しません。(3) GPT-5.6系、GPT-6 Astra / Sol / Luna、GPT-6.1 Sol / TerraとGPT-6.2 Astra / Solは明示的なcacheWを非キャッシュ入力単価の1.25倍（30分キャッシュ基準の推定）で計算します。(4) 長文料金のあるモデルは、1リクエストの入力が閾値を超える場合、そのリクエスト全体に入力・出力倍率を適用します。 GPT-6 Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Solでは、キャッシュ読み込み・書き込みを含む総入力が272,000を超えたリクエストに入力・キャッシュ2倍、出力1.5倍を適用します。272,000ちょうどは通常料金で、セッション累積の大きさでは判定しません。古いrolloutにリクエスト内訳または課金対象のcacheWがなければ、単一モデルの場合は基準単価の推定とし、複数モデルなら誤配分を避けるため`-`にします。モデル名自体がない形式は従来どおり`gpt-5-codex`へフォールバックします。サブエージェントは別rolloutの独立台帳なので、親子を各1回だけ合算します。
+**Codex — 累積台帳とリクエスト単位の課金を分けて計算**。`token_count`イベントの`total_token_usage`は累積値なので最大値をセッショントークンとして使用し、コストは累積が増えた時の`last_token_usage`をリクエスト単位で検算して、その時点のモデル単価で合計します。(1) `input_tokens`は`cached_input_tokens`と`cache_write_input_tokens`を含むため、両方を差し引いて非キャッシュ入力、cacheR、cacheWの相互排他的な3区分へ分けます。(2) `reasoning_output_tokens`は`output_tokens`の内数なのでコストへ再加算しません。(3) GPT-5.6系、GPT-6 Astra / Sol / Luna、GPT-6.1 Sol / TerraとGPT-6.2 Astra / Sol、GPT-6.3 Astraは明示的なcacheWを非キャッシュ入力単価の1.25倍（30分キャッシュ基準の推定）で計算します。(4) 長文料金のあるモデルは、1リクエストの入力が閾値を超える場合、そのリクエスト全体に入力・出力倍率を適用します。 GPT-6 Sol / Luna、GPT-6.1 Sol / Terra、GPT-6.2 Astra / Sol、GPT-6.3 Astraでは、キャッシュ読み込み・書き込みを含む総入力が272,000を超えたリクエストに入力・キャッシュ2倍、出力1.5倍を適用します。272,000ちょうどは通常料金で、セッション累積の大きさでは判定しません。古いrolloutにリクエスト内訳または課金対象のcacheWがなければ、単一モデルの場合は基準単価の推定とし、複数モデルなら誤配分を避けるため`-`にします。モデル名自体がない形式は従来どおり`gpt-5-codex`へフォールバックします。サブエージェントは別rolloutの独立台帳なので、親子を各1回だけ合算します。
 
 **Copilotクレジット（AI Credits）とは**。GitHub Copilotの課金単位で、**1クレジット = $0.01の固定レート**です。2026年6月に従来のプレミアムリクエスト（PRU）制から移行した従量課金モデルで、プランに含まれる月間クレジット枠を消費し、超過分は追加課金されます。重要なのは、**消費クレジット数はモデルや処理量によって変動する**（高価なモデルほど1リクエストあたりの消費が大きい）ため、トークン数から外部で正確に再計算することはできない、という点です。幸いVS CodeのCopilot Chatはリクエストごとの実消費（`copilotCredits`）をログに記録するので、aimetはこれをそのまま採用します — つまりCopilot Chatのcostは推定ではなく**GitHubが実際に差し引いた金額**です。キャッシュの効きやモデルの内部事情もすべて織り込み済みの値なので、キャッシュ内訳（cacheR/cacheW）がログに無くてもコストの正確性には影響しません。GitHub側の単位・開始時期・従量課金の説明は[組織・Enterprise向けAI Creditsの公式説明](https://docs.github.com/en/copilot/concepts/billing/usage-based-billing-for-organizations-and-enterprises)と[Copilotのモデル別課金リファレンス](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)を参照してください。
 
